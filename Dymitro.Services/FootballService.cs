@@ -272,6 +272,220 @@ namespace Dymitro.Services
             }
         }
 
+        public async Task<IEnumerable<FootballPlayerDto>> GetFootballPlayersAsync(string? name, string? country, string? active)
+        {
+            var sql = @"SELECT id, firstname AS FirstName, lastname AS LastName, country, active
+                        FROM public.footballplayers WHERE 1=1";
+
+            var parameters = new DynamicParameters();
+
+            if (!string.IsNullOrWhiteSpace(name))
+            {
+                sql += " AND (firstname ILIKE @Name OR lastname ILIKE @Name OR (firstname || ' ' || lastname) ILIKE @Name)";
+                parameters.Add("Name", $"%{name}%");
+            }
+
+            if (!string.IsNullOrWhiteSpace(country))
+            {
+                sql += " AND country ILIKE @Country";
+                parameters.Add("Country", $"%{country}%");
+            }
+
+            if (!string.IsNullOrWhiteSpace(active))
+            {
+                sql += " AND active = @Active";
+                parameters.Add("Active", short.Parse(active));
+            }
+
+            sql += " ORDER BY lastname, firstname";
+
+            using var connection = _context.CreateConnection();
+            return await connection.QueryAsync<FootballPlayerDto>(sql, parameters);
+        }
+
+        public async Task<IEnumerable<FootballPlayerDto>> GetFootballPlayersSuggestionsAsync(string search)
+        {
+            if (string.IsNullOrWhiteSpace(search))
+                return Enumerable.Empty<FootballPlayerDto>();
+
+            const string sql = @"SELECT id, firstname AS FirstName, lastname AS LastName, country, active
+                                 FROM public.footballplayers
+                                 WHERE firstname ILIKE @Search OR lastname ILIKE @Search OR (firstname || ' ' || lastname) ILIKE @Search
+                                 ORDER BY lastname, firstname
+                                 LIMIT 10";
+
+            using var connection = _context.CreateConnection();
+            return await connection.QueryAsync<FootballPlayerDto>(sql, new { Search = $"%{search}%" });
+        }
+
+        public async Task<bool> CreateFootballPlayerAsync(FootballPlayerDto player)
+        {
+            const string sql = @"
+                INSERT INTO public.footballplayers (firstname, lastname, country, active)
+                VALUES (@FirstName, @LastName, @Country, @Active)";
+
+            using var connection = _context.CreateConnection();
+            int rows = await connection.ExecuteAsync(sql, new
+            {
+                player.FirstName,
+                player.LastName,
+                player.Country,
+                Active = player.Active ?? (short)1
+            });
+
+            return rows > 0;
+        }
+
+        public async Task<bool> UpdateFootballPlayerAsync(int id, FootballPlayerDto player)
+        {
+            const string sql = @"
+                UPDATE public.footballplayers
+                SET firstname = @FirstName, lastname = @LastName, country = @Country, active = @Active
+                WHERE id = @Id";
+
+            using var connection = _context.CreateConnection();
+            int rows = await connection.ExecuteAsync(sql, new
+            {
+                Id = id,
+                player.FirstName,
+                player.LastName,
+                player.Country,
+                player.Active
+            });
+
+            return rows > 0;
+        }
+
+        public async Task<IEnumerable<ClTopScorerDto>> GetClTopScorersAsync(int? year)
+        {
+            var sql = @"
+                SELECT p.id AS Id, p.firstname AS FirstName, p.lastname AS LastName, p.country AS Country, p.active AS Active,
+                       SUM(c.goals) AS TotalGoals,
+                       (array_agg(c.club ORDER BY c.goals DESC, c.year DESC))[1] AS Club
+                FROM public.clscorers c
+                JOIN public.footballplayers p ON c.playerid = p.id
+                WHERE (@Year IS NULL OR c.year = @Year)
+                GROUP BY p.id, p.firstname, p.lastname, p.country, p.active
+                ORDER BY TotalGoals DESC, p.lastname ASC";
+
+            using var connection = _context.CreateConnection();
+            var rows = await connection.QueryAsync<ClTopScorerRow>(sql, new { Year = year });
+
+            int position = 1;
+            return rows.Select(r => new ClTopScorerDto
+            {
+                Position = position++,
+                Player = new FootballPlayerDto
+                {
+                    Id = r.Id,
+                    FirstName = r.FirstName,
+                    LastName = r.LastName,
+                    Country = r.Country,
+                    Active = r.Active
+                },
+                Club = r.Club,
+                TotalGoals = r.TotalGoals
+            }).ToList();
+        }
+
+        public async Task<IEnumerable<ClTopClubDto>> GetClTopClubsAsync(int? year)
+        {
+            var sql = @"
+                SELECT club AS Club, SUM(goals) AS TotalGoals
+                FROM public.clscorers
+                WHERE (@Year IS NULL OR year = @Year)
+                GROUP BY club
+                ORDER BY TotalGoals DESC, club ASC";
+
+            using var connection = _context.CreateConnection();
+            var rows = (await connection.QueryAsync<ClTopClubRow>(sql, new { Year = year })).ToList();
+
+            int position = 1;
+            return rows.Select(r => new ClTopClubDto
+            {
+                Position = position++,
+                Club = r.Club,
+                TotalGoals = r.TotalGoals
+            }).ToList();
+        }
+
+        public async Task<int> InsertClScorersAsync(IEnumerable<ClScorerEntryDto> entries)
+        {
+            using var connection = _context.CreateConnection();
+            int inserted = 0;
+
+            foreach (var entry in entries)
+            {
+                if (string.IsNullOrWhiteSpace(entry.Club) || entry.Year <= 0)
+                    continue;
+
+                int? playerId = entry.PlayerId;
+
+                if (playerId == null)
+                {
+                    if (string.IsNullOrWhiteSpace(entry.FirstName) && string.IsNullOrWhiteSpace(entry.LastName))
+                        continue;
+
+                    const string findSql = @"
+                        SELECT id FROM public.footballplayers
+                        WHERE firstname ILIKE @FirstName AND lastname ILIKE @LastName
+                        LIMIT 1";
+
+                    playerId = await connection.QuerySingleOrDefaultAsync<int?>(findSql, new
+                    {
+                        FirstName = entry.FirstName ?? "",
+                        LastName = entry.LastName ?? ""
+                    });
+
+                    if (playerId == null)
+                    {
+                        const string insertPlayerSql = @"
+                            INSERT INTO public.footballplayers (firstname, lastname, country, active)
+                            VALUES (@FirstName, @LastName, @Country, 1)
+                            RETURNING id";
+
+                        playerId = await connection.QuerySingleAsync<int>(insertPlayerSql, new
+                        {
+                            entry.FirstName,
+                            entry.LastName,
+                            entry.Country
+                        });
+                    }
+                }
+
+                const string insertScorerSql = @"
+                    INSERT INTO public.clscorers (playerid, club, year, goals)
+                    VALUES (@PlayerId, @Club, @Year, @Goals)";
+
+                inserted += await connection.ExecuteAsync(insertScorerSql, new
+                {
+                    PlayerId = playerId,
+                    entry.Club,
+                    entry.Year,
+                    entry.Goals
+                });
+            }
+
+            return inserted;
+        }
+
+        private class ClTopScorerRow
+        {
+            public int Id { get; set; }
+            public string? FirstName { get; set; }
+            public string? LastName { get; set; }
+            public string? Country { get; set; }
+            public short? Active { get; set; }
+            public int TotalGoals { get; set; }
+            public string? Club { get; set; }
+        }
+
+        private class ClTopClubRow
+        {
+            public string Club { get; set; } = null!;
+            public int TotalGoals { get; set; }
+        }
+
         #region Private
         private async Task<List<WorldCupStatsDto>> GetStatsByYear(int year)
         {

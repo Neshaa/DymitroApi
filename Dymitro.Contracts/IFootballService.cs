@@ -13,5 +13,14 @@ namespace Dymitro.Contracts
         Task<IEnumerable<WorldCupStatsDto>> GetWorldCupStatisticsByCountry(int year);
 
         Task<int> InsertData(WCTeamDto requset);
+
+        Task<IEnumerable<FootballPlayerDto>> GetFootballPlayersAsync(string? name, string? country, string? active);
+        Task<IEnumerable<FootballPlayerDto>> GetFootballPlayersSuggestionsAsync(string search);
+        Task<bool> CreateFootballPlayerAsync(FootballPlayerDto player);
+        Task<bool> UpdateFootballPlayerAsync(int id, FootballPlayerDto player);
+
+        Task<IEnumerable<ClTopScorerDto>> GetClTopScorersAsync(int? year);
+        Task<IEnumerable<ClTopClubDto>> GetClTopClubsAsync(int? year);
+        Task<int> InsertClScorersAsync(IEnumerable<ClScorerEntryDto> entries);
     }
 }

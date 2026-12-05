@@ -70,5 +70,58 @@ namespace DymitroApi.Controllers
         {
             return Ok(await _footballService.InsertData(request));
         }
+
+        [HttpGet("Players")]
+        public async Task<IActionResult> GetFootballPlayersAsync(
+            [FromQuery] string? name,
+            [FromQuery] string? country,
+            [FromQuery] string? active)
+        {
+            var result = await _footballService.GetFootballPlayersAsync(name, country, active);
+            return Ok(result);
+        }
+
+        [HttpGet("Players/suggestions")]
+        public async Task<IActionResult> GetFootballPlayersSuggestionsAsync([FromQuery] string search)
+        {
+            if (string.IsNullOrWhiteSpace(search))
+                return BadRequest("Search term is required.");
+
+            var result = await _footballService.GetFootballPlayersSuggestionsAsync(search);
+            return Ok(result);
+        }
+
+        [HttpPost("Players")]
+        public async Task<IActionResult> CreateFootballPlayerAsync([FromBody] FootballPlayerDto player)
+        {
+            bool isSuccess = await _footballService.CreateFootballPlayerAsync(player);
+            return isSuccess ? Ok() : BadRequest();
+        }
+
+        [HttpPut("Players/{id}")]
+        public async Task<IActionResult> UpdateFootballPlayerAsync(int id, [FromBody] FootballPlayerDto player)
+        {
+            bool isSuccess = await _footballService.UpdateFootballPlayerAsync(id, player);
+            return isSuccess ? Ok() : NotFound();
+        }
+
+        [HttpGet("ClScorers")]
+        public async Task<IActionResult> GetClTopScorersAsync([FromQuery] int? year)
+        {
+            return Ok(await _footballService.GetClTopScorersAsync(year));
+        }
+
+        [HttpGet("ClScorers/byclub")]
+        public async Task<IActionResult> GetClTopClubsAsync([FromQuery] int? year)
+        {
+            return Ok(await _footballService.GetClTopClubsAsync(year));
+        }
+
+        [HttpPost("ClScorers")]
+        public async Task<IActionResult> InsertClScorersAsync([FromBody] List<ClScorerEntryDto> entries)
+        {
+            int inserted = await _footballService.InsertClScorersAsync(entries);
+            return Ok(inserted);
+        }
     }
 }
