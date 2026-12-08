@@ -358,23 +358,19 @@ namespace Dymitro.Services
 
         public async Task<IEnumerable<ClTopScorerDto>> GetClTopScorersAsync(int? year)
         {
-            var sql = @"
-                SELECT p.id AS Id, p.firstname AS FirstName, p.lastname AS LastName, p.country AS Country, p.active AS Active,
-                       SUM(c.goals) AS TotalGoals,
-                       (array_agg(c.club ORDER BY c.goals DESC, c.year DESC))[1] AS Club
-                FROM public.clscorers c
-                JOIN public.footballplayers p ON c.playerid = p.id
-                WHERE (@Year IS NULL OR c.year = @Year)
-                GROUP BY p.id, p.firstname, p.lastname, p.country, p.active
-                ORDER BY TotalGoals DESC, p.lastname ASC";
+            var current = await GetClScorerRowsAsync(year);
 
-            using var connection = _context.CreateConnection();
-            var rows = await connection.QueryAsync<ClTopScorerRow>(sql, new { Year = year });
-
-            int position = 1;
-            return rows.Select(r => new ClTopScorerDto
+            // Position move only makes sense against a specific previous season — "All-time" has none.
+            var previousPositions = new Dictionary<int, int>();
+            if (year.HasValue)
             {
-                Position = position++,
+                var previous = await GetClScorerRowsAsync(year.Value - 1);
+                previousPositions = previous.ToDictionary(r => r.Id, r => r.Position);
+            }
+
+            return current.Select(r => new ClTopScorerDto
+            {
+                Position = r.Position,
                 Player = new FootballPlayerDto
                 {
                     Id = r.Id,
@@ -384,8 +380,32 @@ namespace Dymitro.Services
                     Active = r.Active
                 },
                 Club = r.Club,
-                TotalGoals = r.TotalGoals
+                TotalGoals = r.TotalGoals,
+                // 0 covers both "unchanged" and "first time entered this season" — neither gets an arrow.
+                PositionMove = previousPositions.TryGetValue(r.Id, out var prevPosition) ? prevPosition - r.Position : 0
             }).ToList();
+        }
+
+        private async Task<List<ClTopScorerRow>> GetClScorerRowsAsync(int? year)
+        {
+            var sql = @"
+                SELECT p.id AS Id, p.firstname AS FirstName, p.lastname AS LastName, p.country AS Country, p.active AS Active,
+                       SUM(c.goals) AS TotalGoals,
+                       (array_agg(c.club ORDER BY c.goals DESC, c.year DESC))[1] AS Club
+                FROM public.clscorers c
+                JOIN public.footballplayers p ON c.playerid = p.id
+                WHERE (@Year IS NULL OR c.year = @Year)
+                GROUP BY p.id, p.firstname, p.lastname, p.country, p.active
+                ORDER BY TotalGoals DESC, LENGTH(p.firstname || ' ' || p.lastname) DESC, (p.firstname || ' ' || p.lastname) ASC";
+
+            using var connection = _context.CreateConnection();
+            var rows = (await connection.QueryAsync<ClTopScorerRow>(sql, new { Year = year })).ToList();
+
+            int position = 1;
+            foreach (var row in rows)
+                row.Position = position++;
+
+            return rows;
         }
 
         public async Task<IEnumerable<ClTopClubDto>> GetClTopClubsAsync(int? year)
@@ -478,6 +498,7 @@ namespace Dymitro.Services
             public short? Active { get; set; }
             public int TotalGoals { get; set; }
             public string? Club { get; set; }
+            public int Position { get; set; }
         }
 
         private class ClTopClubRow
