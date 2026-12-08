@@ -117,6 +117,12 @@ namespace DymitroApi.Controllers
             return Ok(await _footballService.GetClTopClubsAsync(year));
         }
 
+        [HttpGet("ClScorers/bynationality")]
+        public async Task<IActionResult> GetClTopNationalitiesAsync([FromQuery] int? year)
+        {
+            return Ok(await _footballService.GetClTopNationalitiesAsync(year));
+        }
+
         [HttpPost("ClScorers")]
         public async Task<IActionResult> InsertClScorersAsync([FromBody] List<ClScorerEntryDto> entries)
         {

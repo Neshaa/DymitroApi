@@ -429,6 +429,48 @@ namespace Dymitro.Services
             }).ToList();
         }
 
+        public async Task<IEnumerable<ClTopNationalityDto>> GetClTopNationalitiesAsync(int? year)
+        {
+            var current = await GetClNationalityRowsAsync(year);
+
+            // Position move only makes sense against a specific previous season — "All-time" has none.
+            var previousPositions = new Dictionary<string, int>();
+            if (year.HasValue)
+            {
+                var previous = await GetClNationalityRowsAsync(year.Value - 1);
+                previousPositions = previous.ToDictionary(r => r.Country, r => r.Position);
+            }
+
+            return current.Select(r => new ClTopNationalityDto
+            {
+                Position = r.Position,
+                Country = r.Country,
+                TotalGoals = r.TotalGoals,
+                // 0 covers both "unchanged" and "first time entered this season" — neither gets an arrow.
+                PositionMove = previousPositions.TryGetValue(r.Country, out var prevPosition) ? prevPosition - r.Position : 0
+            }).ToList();
+        }
+
+        private async Task<List<ClTopNationalityRow>> GetClNationalityRowsAsync(int? year)
+        {
+            var sql = @"
+                SELECT p.country AS Country, SUM(c.goals) AS TotalGoals
+                FROM public.clscorers c
+                JOIN public.footballplayers p ON c.playerid = p.id
+                WHERE (@Year IS NULL OR c.year = @Year) AND p.country IS NOT NULL
+                GROUP BY p.country
+                ORDER BY TotalGoals DESC, LENGTH(p.country) DESC, p.country ASC";
+
+            using var connection = _context.CreateConnection();
+            var rows = (await connection.QueryAsync<ClTopNationalityRow>(sql, new { Year = year })).ToList();
+
+            int position = 1;
+            foreach (var row in rows)
+                row.Position = position++;
+
+            return rows;
+        }
+
         public async Task<int> InsertClScorersAsync(IEnumerable<ClScorerEntryDto> entries)
         {
             using var connection = _context.CreateConnection();
@@ -505,6 +547,13 @@ namespace Dymitro.Services
         {
             public string Club { get; set; } = null!;
             public int TotalGoals { get; set; }
+        }
+
+        private class ClTopNationalityRow
+        {
+            public string Country { get; set; } = null!;
+            public int TotalGoals { get; set; }
+            public int Position { get; set; }
         }
 
         #region Private

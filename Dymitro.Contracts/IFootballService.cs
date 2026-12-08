@@ -21,6 +21,7 @@ namespace Dymitro.Contracts
 
         Task<IEnumerable<ClTopScorerDto>> GetClTopScorersAsync(int? year);
         Task<IEnumerable<ClTopClubDto>> GetClTopClubsAsync(int? year);
+        Task<IEnumerable<ClTopNationalityDto>> GetClTopNationalitiesAsync(int? year);
         Task<int> InsertClScorersAsync(IEnumerable<ClScorerEntryDto> entries);
     }
 }
