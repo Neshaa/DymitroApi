@@ -412,6 +412,28 @@ namespace Dymitro.Services
 
         public async Task<IEnumerable<ClTopClubDto>> GetClTopClubsAsync(int? year)
         {
+            var current = await GetClClubRowsAsync(year);
+
+            // Position move only makes sense against a specific previous season — "All-time" has none.
+            var previousPositions = new Dictionary<string, int>();
+            if (year.HasValue)
+            {
+                var previous = await GetClClubRowsAsync(year.Value - 1);
+                previousPositions = previous.ToDictionary(r => r.Club, r => r.Position);
+            }
+
+            return current.Select(r => new ClTopClubDto
+            {
+                Position = r.Position,
+                Club = r.Club,
+                TotalGoals = r.TotalGoals,
+                // 0 covers both "unchanged" and "first time entered this season" — neither gets an arrow.
+                PositionMove = previousPositions.TryGetValue(r.Club, out var prevPosition) ? prevPosition - r.Position : 0
+            }).ToList();
+        }
+
+        private async Task<List<ClTopClubRow>> GetClClubRowsAsync(int? year)
+        {
             // Cumulative up to and including the selected year — see GetClScorerRowsAsync.
             var sql = @"
                 SELECT club AS Club, SUM(goals) AS TotalGoals
@@ -424,12 +446,10 @@ namespace Dymitro.Services
             var rows = (await connection.QueryAsync<ClTopClubRow>(sql, new { Year = year })).ToList();
 
             int position = 1;
-            return rows.Select(r => new ClTopClubDto
-            {
-                Position = position++,
-                Club = r.Club,
-                TotalGoals = r.TotalGoals
-            }).ToList();
+            foreach (var row in rows)
+                row.Position = position++;
+
+            return rows;
         }
 
         public async Task<IEnumerable<ClTopNationalityDto>> GetClTopNationalitiesAsync(int? year)
@@ -551,6 +571,7 @@ namespace Dymitro.Services
         {
             public string Club { get; set; } = null!;
             public int TotalGoals { get; set; }
+            public int Position { get; set; }
         }
 
         private class ClTopNationalityRow
