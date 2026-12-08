@@ -388,13 +388,15 @@ namespace Dymitro.Services
 
         private async Task<List<ClTopScorerRow>> GetClScorerRowsAsync(int? year)
         {
+            // A season's ranking is cumulative (everything up to and including that year),
+            // matching the World Cup convention — not just that single season's goals.
             var sql = @"
                 SELECT p.id AS Id, p.firstname AS FirstName, p.lastname AS LastName, p.country AS Country, p.active AS Active,
                        SUM(c.goals) AS TotalGoals,
                        (array_agg(c.club ORDER BY c.goals DESC, c.year DESC))[1] AS Club
                 FROM public.clscorers c
                 JOIN public.footballplayers p ON c.playerid = p.id
-                WHERE (@Year IS NULL OR c.year = @Year)
+                WHERE (@Year IS NULL OR c.year <= @Year)
                 GROUP BY p.id, p.firstname, p.lastname, p.country, p.active
                 ORDER BY TotalGoals DESC, LENGTH(p.firstname || ' ' || p.lastname) DESC, (p.firstname || ' ' || p.lastname) ASC";
 
@@ -410,10 +412,11 @@ namespace Dymitro.Services
 
         public async Task<IEnumerable<ClTopClubDto>> GetClTopClubsAsync(int? year)
         {
+            // Cumulative up to and including the selected year — see GetClScorerRowsAsync.
             var sql = @"
                 SELECT club AS Club, SUM(goals) AS TotalGoals
                 FROM public.clscorers
-                WHERE (@Year IS NULL OR year = @Year)
+                WHERE (@Year IS NULL OR year <= @Year)
                 GROUP BY club
                 ORDER BY TotalGoals DESC, club ASC";
 
@@ -453,11 +456,12 @@ namespace Dymitro.Services
 
         private async Task<List<ClTopNationalityRow>> GetClNationalityRowsAsync(int? year)
         {
+            // Cumulative up to and including the selected year — see GetClScorerRowsAsync.
             var sql = @"
                 SELECT p.country AS Country, SUM(c.goals) AS TotalGoals
                 FROM public.clscorers c
                 JOIN public.footballplayers p ON c.playerid = p.id
-                WHERE (@Year IS NULL OR c.year = @Year) AND p.country IS NOT NULL
+                WHERE (@Year IS NULL OR c.year <= @Year) AND p.country IS NOT NULL
                 GROUP BY p.country
                 ORDER BY TotalGoals DESC, LENGTH(p.country) DESC, p.country ASC";
 
