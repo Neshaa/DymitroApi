@@ -274,7 +274,7 @@ namespace Dymitro.Services
 
         public async Task<IEnumerable<FootballPlayerDto>> GetFootballPlayersAsync(string? name, string? country, string? active)
         {
-            var sql = @"SELECT id, firstname AS FirstName, lastname AS LastName, country, active
+            var sql = @"SELECT id, firstname AS FirstName, lastname AS LastName, country, active, islegend AS IsLegend
                         FROM public.footballplayers WHERE 1=1";
 
             var parameters = new DynamicParameters();
@@ -308,7 +308,7 @@ namespace Dymitro.Services
             if (string.IsNullOrWhiteSpace(search))
                 return Enumerable.Empty<FootballPlayerDto>();
 
-            const string sql = @"SELECT id, firstname AS FirstName, lastname AS LastName, country, active
+            const string sql = @"SELECT id, firstname AS FirstName, lastname AS LastName, country, active, islegend AS IsLegend
                                  FROM public.footballplayers
                                  WHERE firstname ILIKE @Search OR lastname ILIKE @Search OR (firstname || ' ' || lastname) ILIKE @Search
                                  ORDER BY lastname, firstname
@@ -321,8 +321,8 @@ namespace Dymitro.Services
         public async Task<bool> CreateFootballPlayerAsync(FootballPlayerDto player)
         {
             const string sql = @"
-                INSERT INTO public.footballplayers (firstname, lastname, country, active)
-                VALUES (@FirstName, @LastName, @Country, @Active)";
+                INSERT INTO public.footballplayers (firstname, lastname, country, active, islegend)
+                VALUES (@FirstName, @LastName, @Country, @Active, @IsLegend)";
 
             using var connection = _context.CreateConnection();
             int rows = await connection.ExecuteAsync(sql, new
@@ -330,7 +330,8 @@ namespace Dymitro.Services
                 player.FirstName,
                 player.LastName,
                 player.Country,
-                Active = player.Active ?? (short)1
+                Active = player.Active ?? (short)1,
+                IsLegend = player.IsLegend ?? false
             });
 
             return rows > 0;
@@ -340,7 +341,7 @@ namespace Dymitro.Services
         {
             const string sql = @"
                 UPDATE public.footballplayers
-                SET firstname = @FirstName, lastname = @LastName, country = @Country, active = @Active
+                SET firstname = @FirstName, lastname = @LastName, country = @Country, active = @Active, islegend = @IsLegend
                 WHERE id = @Id";
 
             using var connection = _context.CreateConnection();
@@ -350,7 +351,8 @@ namespace Dymitro.Services
                 player.FirstName,
                 player.LastName,
                 player.Country,
-                player.Active
+                player.Active,
+                IsLegend = player.IsLegend ?? false
             });
 
             return rows > 0;
@@ -377,7 +379,8 @@ namespace Dymitro.Services
                     FirstName = r.FirstName,
                     LastName = r.LastName,
                     Country = r.Country,
-                    Active = r.Active
+                    Active = r.Active,
+                    IsLegend = r.IsLegend
                 },
                 Club = r.Club,
                 TotalGoals = r.TotalGoals,
@@ -391,13 +394,13 @@ namespace Dymitro.Services
             // A season's ranking is cumulative (everything up to and including that year),
             // matching the World Cup convention — not just that single season's goals.
             var sql = @"
-                SELECT p.id AS Id, p.firstname AS FirstName, p.lastname AS LastName, p.country AS Country, p.active AS Active,
+                SELECT p.id AS Id, p.firstname AS FirstName, p.lastname AS LastName, p.country AS Country, p.active AS Active, p.islegend AS IsLegend,
                        SUM(c.goals) AS TotalGoals,
                        (array_agg(c.club ORDER BY c.goals DESC, c.year DESC))[1] AS Club
                 FROM public.clscorers c
                 JOIN public.footballplayers p ON c.playerid = p.id
                 WHERE (@Year IS NULL OR c.year <= @Year)
-                GROUP BY p.id, p.firstname, p.lastname, p.country, p.active
+                GROUP BY p.id, p.firstname, p.lastname, p.country, p.active, p.islegend
                 ORDER BY TotalGoals DESC, LENGTH(p.firstname || ' ' || p.lastname) DESC, (p.firstname || ' ' || p.lastname) ASC";
 
             using var connection = _context.CreateConnection();
@@ -562,6 +565,7 @@ namespace Dymitro.Services
             public string? LastName { get; set; }
             public string? Country { get; set; }
             public short? Active { get; set; }
+            public bool IsLegend { get; set; }
             public int TotalGoals { get; set; }
             public string? Club { get; set; }
             public int Position { get; set; }

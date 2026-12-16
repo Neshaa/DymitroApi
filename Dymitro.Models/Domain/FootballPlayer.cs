@@ -7,5 +7,6 @@ namespace Dymitro.Models.Domain
         public string? LastName { get; set; }
         public string? Country { get; set; }
         public short? Active { get; set; }
+        public bool IsLegend { get; set; }
     }
 }
