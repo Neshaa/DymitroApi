@@ -308,11 +308,20 @@ namespace Dymitro.Services
             if (string.IsNullOrWhiteSpace(search))
                 return Enumerable.Empty<FootballPlayerDto>();
 
-            const string sql = @"SELECT id, firstname AS FirstName, lastname AS LastName, country, active, islegend AS IsLegend
-                                 FROM public.footballplayers
-                                 WHERE firstname ILIKE @Search OR lastname ILIKE @Search OR (firstname || ' ' || lastname) ILIKE @Search
-                                 ORDER BY lastname, firstname
-                                 LIMIT 10";
+            // Restricted to players with a CL goal in the last 20 seasons of data — the
+            // full player table spans decades of World Cups too, so an unfiltered search
+            // (e.g. "Thomas") would return far too many unrelated/inactive names.
+            const string sql = @"
+                SELECT p.id, p.firstname AS FirstName, p.lastname AS LastName, p.country, p.active, p.islegend AS IsLegend
+                FROM public.footballplayers p
+                WHERE (p.firstname ILIKE @Search OR p.lastname ILIKE @Search OR (p.firstname || ' ' || p.lastname) ILIKE @Search)
+                  AND EXISTS (
+                      SELECT 1 FROM public.clscorers c
+                      WHERE c.playerid = p.id
+                        AND c.year >= (SELECT MAX(year) FROM public.clscorers) - 20
+                  )
+                ORDER BY p.lastname, p.firstname
+                LIMIT 10";
 
             using var connection = _context.CreateConnection();
             return await connection.QueryAsync<FootballPlayerDto>(sql, new { Search = $"%{search}%" });
